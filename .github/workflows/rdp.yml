@@ -1,18 +1,25 @@
-name: Windows RDP V9 - Roblox Studio + Roqer
+
+name: Windows RDP V10 - Full Desktop + Roblox + AI
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   rdp:
     runs-on: windows-2025
     timeout-minutes: 3500
+
     env:
       RDP_USER: '3NB'
       RDP_PROFILE: 'C:\Users\3NB'
       ROQER_DIR: 'C:\Users\3NB\Roqer'
       ROQER_SCRIPT: 'C:\Users\3NB\Start-Roqer.ps1'
+
     steps:
+
       # ============================================================
       # STEP 1 - Configure RDP user
       # ============================================================
@@ -22,35 +29,35 @@ jobs:
           RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
+
           if ([string]::IsNullOrWhiteSpace($env:RDP_PASSWORD)) {
               throw "RDP_PASSWORD secret is missing."
           }
-          $securePassword = ConvertTo-SecureString `
-            $env:RDP_PASSWORD `
-            -AsPlainText `
-            -Force
-          $existingUser = Get-LocalUser `
-            -Name $env:RDP_USER `
-            -ErrorAction SilentlyContinue
-          if ($existingUser) {
-              Set-LocalUser `
-                -Name $env:RDP_USER `
-                -Password $securePassword
+
+          $password = ConvertTo-SecureString $env:RDP_PASSWORD -AsPlainText -Force
+
+          $user = Get-LocalUser -Name $env:RDP_USER -ErrorAction SilentlyContinue
+
+          if ($user) {
+              Set-LocalUser -Name $env:RDP_USER -Password $password
           }
           else {
               New-LocalUser `
                 -Name $env:RDP_USER `
-                -Password $securePassword `
+                -Password $password `
                 -AccountNeverExpires `
                 -PasswordNeverExpires `
                 -UserMayNotChangePassword `
-                -Description "GitHub Actions Roblox RDP user"
+                -Description "GitHub RDP Desktop User"
           }
+
           Add-LocalGroupMember `
             -Group "Administrators" `
             -Member $env:RDP_USER `
             -ErrorAction SilentlyContinue
+
           Write-Host "RDP user configured."
+
       # ============================================================
       # STEP 2 - Enable Remote Desktop
       # ============================================================
@@ -58,26 +65,30 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
+
           Set-ItemProperty `
             -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" `
             -Name "fDenyTSConnections" `
             -Value 0
+
+          # Keep Network Level Authentication enabled
           Set-ItemProperty `
             -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" `
             -Name "UserAuthentication" `
-            -Value 0
+            -Value 1
+
           Enable-NetFirewallRule `
             -DisplayGroup "Remote Desktop" `
             -ErrorAction SilentlyContinue
-          Set-Service `
-            -Name "TermService" `
-            -StartupType Automatic
-          Start-Service `
-            -Name "TermService" `
-            -ErrorAction SilentlyContinue
+
+          Set-Service -Name "TermService" -StartupType Automatic
+
+          Start-Service -Name "TermService"
+
           Write-Host "Remote Desktop enabled."
+
       # ============================================================
-      # STEP 3 - Install and configure Tailscale
+      # STEP 3 - Install Tailscale
       # ============================================================
       - name: Install and configure Tailscale
         shell: powershell
@@ -85,37 +96,42 @@ jobs:
           TS_AUTH_KEY: ${{ secrets.TS_AUTH_KEY }}
         run: |
           $ErrorActionPreference = "Stop"
+
           if ([string]::IsNullOrWhiteSpace($env:TS_AUTH_KEY)) {
               throw "TS_AUTH_KEY secret is missing."
           }
-          $installer = Join-Path `
-            $env:TEMP `
-            "tailscale-setup.exe"
+
+          $installer = "$env:TEMP\tailscale-setup.exe"
+
           Invoke-WebRequest `
             -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe" `
             -OutFile $installer
-          Start-Process `
-            -FilePath $installer `
-            -ArgumentList "/quiet" `
-            -Wait
+
+          Start-Process -FilePath $installer -ArgumentList "/quiet" -Wait
+
           $tailscale = "$env:ProgramFiles\Tailscale\tailscale.exe"
+
           if (-not (Test-Path $tailscale)) {
               $tailscale = "$env:ProgramFiles\Tailscale IPN\tailscale.exe"
           }
+
           if (-not (Test-Path $tailscale)) {
-              throw "tailscale.exe was not found."
+              throw "Tailscale executable not found."
           }
+
           & $tailscale up `
             --auth-key $env:TS_AUTH_KEY `
-            --hostname github-rdp-v9 `
+            --hostname github-rdp-v10 `
             --accept-routes=false `
             --accept-dns=true
+
           if ($LASTEXITCODE -ne 0) {
               throw "Tailscale connection failed."
           }
-          Write-Host ""
+
           Write-Host "Tailscale IPv4:"
           & $tailscale ip -4
+
       # ============================================================
       # STEP 4 - Initialize RDP profile
       # ============================================================
@@ -125,261 +141,205 @@ jobs:
           RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
+
           $securePassword = ConvertTo-SecureString `
-            $env:RDP_PASSWORD `
-            -AsPlainText `
-            -Force
-          $credential = New-Object `
-            System.Management.Automation.PSCredential(
-              $env:RDP_USER,
-              $securePassword
-            )
+            $env:RDP_PASSWORD -AsPlainText -Force
+
+          $credential = New-Object System.Management.Automation.PSCredential(
+            $env:RDP_USER,
+            $securePassword
+          )
+
           $profile = $env:RDP_PROFILE
-          $job = Start-Job `
-            -Credential $credential `
-            -ScriptBlock {
-                param($profile)
-                $ErrorActionPreference = "Stop"
-                New-Item `
-                  -ItemType Directory `
-                  -Path $profile `
-                  -Force | Out-Null
-                $folders = @(
-                    "Desktop",
-                    "Downloads",
-                    "Documents",
-                    "Pictures",
-                    "Videos",
-                    "Music",
-                    "RobloxProjects",
-                    "AppData\Local"
-                )
-                foreach ($folder in $folders) {
-                    New-Item `
-                      -ItemType Directory `
-                      -Path (Join-Path $profile $folder) `
-                      -Force | Out-Null
-                }
-            } `
-            -ArgumentList $profile
+
+          $job = Start-Job -Credential $credential -ScriptBlock {
+              param($profile)
+
+              $folders = @(
+                  "Desktop",
+                  "Downloads",
+                  "Documents",
+                  "Pictures",
+                  "Videos",
+                  "Music",
+                  "RobloxProjects",
+                  "AppData\Local"
+              )
+
+              foreach ($folder in $folders) {
+                  New-Item `
+                    -ItemType Directory `
+                    -Path (Join-Path $profile $folder) `
+                    -Force | Out-Null
+              }
+          } -ArgumentList $profile
+
           Wait-Job $job | Out-Null
+
           $state = $job.State
-          Receive-Job $job `
-            -ErrorAction SilentlyContinue
+
+          Receive-Job $job -ErrorAction SilentlyContinue
+
           Remove-Job $job -Force
+
           if ($state -ne "Completed") {
               throw "Failed to initialize RDP profile."
           }
+
           Write-Host "RDP profile initialized."
+
       # ============================================================
-      # STEP 5 - Windows performance optimization
+      # STEP 5 - Windows performance and application services
       # ============================================================
-      - name: Optimize Windows for Roblox Studio
+      - name: Optimize Windows and preserve app services
         shell: powershell
         run: |
           $ErrorActionPreference = "Continue"
+
           Write-Host "Applying performance settings..."
-          # Maximum performance
+
           powercfg /setactive SCHEME_MIN
-          # Never sleep
           powercfg /change monitor-timeout-ac 0
           powercfg /change standby-timeout-ac 0
           powercfg /change hibernate-timeout-ac 0
           powercfg /hibernate off
-          # Reduce Windows visual overhead
+
+          # Visual effects
           New-Item `
             -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" `
             -Force | Out-Null
+
           Set-ItemProperty `
             -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" `
             -Name "VisualFXSetting" `
-            -Type DWord `
             -Value 2
-          New-Item `
-            -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" `
-            -Force | Out-Null
-          Set-ItemProperty `
-            -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" `
-            -Name "EnableTransparency" `
-            -Type DWord `
-            -Value 0
-          New-Item `
-            -Path "HKCU:\Control Panel\Desktop\WindowMetrics" `
-            -Force | Out-Null
-          Set-ItemProperty `
-            -Path "HKCU:\Control Panel\Desktop\WindowMetrics" `
-            -Name "MinAnimate" `
-            -Value "0"
-          # --------------------------------------------------------
-          # Services that are unnecessary for this RDP
-          # --------------------------------------------------------
-          $services = @(
-              "WSearch",
-              "SysMain",
-              "Spooler",
-              "Fax",
-              "XboxGipSvc",
-              "XblAuthManager",
-              "XblGameSave",
-              "XboxNetApiSvc",
+
+          # Keep Windows installation and update services
+          $requiredServices = @(
               "DoSvc",
-              "WerSvc",
-              "DiagTrack",
-              "MapsBroker",
-              "lfsvc",
-              "RetailDemo"
+              "BITS",
+              "wuauserv",
+              "AppXSvc",
+              "ClipSVC",
+              "InstallService",
+              "StateRepository",
+              "CryptSvc",
+              "TrustedInstaller"
           )
-          foreach ($service in $services) {
-              $svc = Get-Service `
-                -Name $service `
-                -ErrorAction SilentlyContinue
+
+          foreach ($name in $requiredServices) {
+              $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+
               if ($svc) {
-                  Stop-Service `
-                    -Name $service `
-                    -Force `
-                    -ErrorAction SilentlyContinue
                   Set-Service `
-                    -Name $service `
-                    -StartupType Disabled `
+                    -Name $name `
+                    -StartupType Manual `
                     -ErrorAction SilentlyContinue
-                  Write-Host "Disabled: $service"
+
+                  Write-Host "Preserved: $name"
               }
           }
-          # Bluetooth is unnecessary unless explicitly needed
-          $bluetooth = Get-Service `
-            -Name "bthserv" `
-            -ErrorAction SilentlyContinue
-          if ($bluetooth) {
-              Stop-Service `
-                -Name "bthserv" `
-                -Force `
-                -ErrorAction SilentlyContinue
-              Set-Service `
-                -Name "bthserv" `
-                -StartupType Disabled `
-                -ErrorAction SilentlyContinue
+
+          # Disable selected nonessential services
+          $services = @(
+              "Fax",
+              "MapsBroker",
+              "RetailDemo",
+              "DiagTrack"
+          )
+
+          foreach ($name in $services) {
+              $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+
+              if ($svc) {
+                  Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+
+                  Set-Service `
+                    -Name $name `
+                    -StartupType Disabled `
+                    -ErrorAction SilentlyContinue
+              }
           }
-          # Disable unnecessary consumer features
-          New-Item `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent" `
-            -Force | Out-Null
-          Set-ItemProperty `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent" `
-            -Name "DisableWindowsConsumerFeatures" `
-            -Type DWord `
-            -Value 1
-          # Reduce background UWP activity
-          New-Item `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" `
-            -Force | Out-Null
-          Set-ItemProperty `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy" `
-            -Name "LetAppsRunInBackground" `
-            -Type DWord `
-            -Value 2
-          # --------------------------------------------------------
-          # RDP optimizations
-          # --------------------------------------------------------
-          New-Item `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" `
-            -Force | Out-Null
-          # Disable microphone/audio capture
-          Set-ItemProperty `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" `
-            -Name "fEnableAudioCapture" `
-            -Type DWord `
-            -Value 0
-          # Disable RDP drive redirection
-          Set-ItemProperty `
-            -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" `
-            -Name "fDisableCdm" `
-            -Type DWord `
-            -Value 1
-          # --------------------------------------------------------
-          # TEMP cleanup only
-          # --------------------------------------------------------
-          Remove-Item `
-            -Path "$env:TEMP\*" `
-            -Recurse `
-            -Force `
-            -ErrorAction SilentlyContinue
-          Remove-Item `
-            -Path "$env:WINDIR\Temp\*" `
-            -Recurse `
-            -Force `
-            -ErrorAction SilentlyContinue
+
+          # Keep Windows Defender and Windows Update enabled
+
           Write-Host "Windows optimization complete."
+
       # ============================================================
-      # STEP 6 - Install Node.js 22 LTS
+      # STEP 6 - Install Node.js 22
       # ============================================================
       - name: Install Node.js
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
+
           $nodeExe = "C:\Program Files\nodejs\node.exe"
-          if (Test-Path $nodeExe) {
-              Write-Host "Node.js already installed."
-              & $nodeExe --version
-              exit 0
+
+          if (-not (Test-Path $nodeExe)) {
+
+              $versions = Invoke-RestMethod `
+                -Uri "https://nodejs.org/dist/index.json"
+
+              $node = $versions |
+                Where-Object { $_.version -match '^v22\.' } |
+                Select-Object -First 1
+
+              if (-not $node) {
+                  throw "Node.js 22 not found."
+              }
+
+              $version = $node.version
+              $msi = "node-$version-x64.msi"
+              $url = "https://nodejs.org/dist/$version/$msi"
+              $installer = "$env:TEMP\$msi"
+
+              Invoke-WebRequest -Uri $url -OutFile $installer
+
+              $process = Start-Process `
+                -FilePath "msiexec.exe" `
+                -ArgumentList "/i `"$installer`" /qn /norestart" `
+                -Wait `
+                -PassThru
+
+              if ($process.ExitCode -ne 0) {
+                  throw "Node installation failed."
+              }
           }
-          Write-Host "Finding latest Node.js 22.x..."
-          $versions = Invoke-RestMethod `
-            -Uri "https://nodejs.org/dist/index.json"
-          $node = $versions |
-            Where-Object {
-                $_.version -match '^v22\.'
-            } |
-            Select-Object -First 1
-          if (-not $node) {
-              throw "Could not find Node.js 22.x."
-          }
-          $version = $node.version
-          $msi = "node-$version-x64.msi"
-          $url = "https://nodejs.org/dist/$version/$msi"
-          $installer = Join-Path $env:TEMP $msi
-          Write-Host "Downloading $version..."
-          Invoke-WebRequest `
-            -Uri $url `
-            -OutFile $installer
-          Write-Host "Installing Node.js..."
-          $process = Start-Process `
-            -FilePath "msiexec.exe" `
-            -ArgumentList "/i `"$installer`" /qn /norestart" `
-            -Wait `
-            -PassThru
-          if ($process.ExitCode -ne 0) {
-              throw "Node.js installation failed: $($process.ExitCode)"
-          }
+
           & $nodeExe --version
           & "C:\Program Files\nodejs\npm.cmd" --version
+
       # ============================================================
-      # STEP 7 - npm cache
+      # STEP 7 - Configure npm cache
       # ============================================================
       - name: Configure npm cache
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          $npmCache = "C:\npm-cache"
+
           New-Item `
             -ItemType Directory `
-            -Path $npmCache `
+            -Path "C:\npm-cache" `
             -Force | Out-Null
-          & "C:\Program Files\nodejs\npm.cmd" `
-            config set cache $npmCache `
-            --global
-          & "C:\Program Files\nodejs\npm.cmd" `
-            config set prefer-offline true `
-            --global
-          Write-Host "npm cache configured:"
-          & "C:\Program Files\nodejs\npm.cmd" config get cache
+
+          & "C:\Program Files\nodejs\npm.cmd" config set cache C:\npm-cache --global
+
+          & "C:\Program Files\nodejs\npm.cmd" config set prefer-offline true --global
+
+          Write-Host "npm configured."
+
       # ============================================================
       # STEP 8 - Install Roblox Studio
       # ============================================================
       - name: Prepare Roblox Studio
         shell: powershell
+        env:
+          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
           $ErrorActionPreference = "Continue"
+
           $versionsPath = "$env:RDP_PROFILE\AppData\Local\Roblox\Versions"
+
           $studio = Get-ChildItem `
             -Path $versionsPath `
             -Filter "RobloxStudioBeta.exe" `
@@ -387,68 +347,73 @@ jobs:
             -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
+
           if ($studio) {
-              Write-Host "Roblox Studio already exists:"
-              Write-Host $studio.FullName
+              Write-Host "Roblox Studio already installed."
           }
           else {
-              Write-Host "Roblox Studio is not installed yet."
-              Write-Host "It will be installed for the RDP user."
               $installer = "$env:TEMP\RobloxStudioLauncherBeta.exe"
+
               Invoke-WebRequest `
                 -Uri "https://setup.rbxcdn.com/RobloxStudioLauncherBeta.exe" `
                 -OutFile $installer
+
               $securePassword = ConvertTo-SecureString `
-                "${{ secrets.RDP_PASSWORD }}" `
-                -AsPlainText `
-                -Force
-              $credential = New-Object `
-                System.Management.Automation.PSCredential(
-                  $env:RDP_USER,
-                  $securePassword
-                )
+                $env:RDP_PASSWORD -AsPlainText -Force
+
+              $credential = New-Object System.Management.Automation.PSCredential(
+                $env:RDP_USER,
+                $securePassword
+              )
+
               Start-Process `
                 -FilePath $installer `
                 -Credential $credential `
                 -WorkingDirectory $env:RDP_PROFILE
+
               Write-Host "Roblox Studio installer launched."
           }
+
       # ============================================================
-      # STEP 9 - Clone and build Roqer
+      # STEP 9 - Install and build Roqer
       # ============================================================
       - name: Install and build Roqer
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
+
           $roqer = $env:ROQER_DIR
+
           if (Test-Path $roqer) {
-              Write-Host "Roqer directory already exists."
               Set-Location $roqer
               git fetch --depth=1 origin
               git reset --hard origin/main
           }
           else {
-              Write-Host "Cloning Roqer..."
-              git clone `
-                --depth 1 `
+              git clone --depth 1 `
                 "https://github.com/S4US/Roqer.git" `
                 $roqer
+
               Set-Location $roqer
           }
-          Write-Host "Installing Roqer dependencies..."
+
           & "C:\Program Files\nodejs\npm.cmd" install `
             --prefer-offline `
             --no-audit `
             --no-fund
+
           if ($LASTEXITCODE -ne 0) {
-              throw "Roqer npm install failed."
+              throw "Roqer dependencies failed."
           }
-          Write-Host "Building Roqer..."
+
           & "C:\Program Files\nodejs\npm.cmd" run build:all
+
           if ($LASTEXITCODE -ne 0) {
               throw "Roqer build failed."
           }
+
           Write-Host "Roqer build completed."
+
       # ============================================================
       # STEP 10 - Create Roqer launcher
       # ============================================================
@@ -456,15 +421,16 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
+
           $script = @'
           $ErrorActionPreference = "Continue"
+
           $RoqerDir = "C:\Users\3NB\Roqer"
           $Npm = "C:\Program Files\nodejs\npm.cmd"
-          # Wait for the interactive desktop
+
           Start-Sleep -Seconds 8
-          # --------------------------------------------------------
-          # Start Roblox Studio if installed
-          # --------------------------------------------------------
+
+          # Start Roblox Studio
           $studio = Get-ChildItem `
             -Path "$env:LOCALAPPDATA\Roblox\Versions" `
             -Filter "RobloxStudioBeta.exe" `
@@ -472,67 +438,53 @@ jobs:
             -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
+
           if ($studio) {
-              $existingStudio = Get-Process `
-                -Name "RobloxStudioBeta" `
-                -ErrorAction SilentlyContinue
-              if (-not $existingStudio) {
-                  Write-Host "Starting Roblox Studio..."
-                  Start-Process `
-                    -FilePath $studio.FullName `
-                    -WorkingDirectory $studio.DirectoryName
+              $existing = Get-Process -Name RobloxStudioBeta -ErrorAction SilentlyContinue
+
+              if (-not $existing) {
+                  Start-Process -FilePath $studio.FullName
               }
           }
-          # Give Studio time to initialize
+
           Start-Sleep -Seconds 10
-          # --------------------------------------------------------
+
           # Start Roqer
-          # --------------------------------------------------------
-          if (-not (Test-Path $RoqerDir)) {
-              Write-Host "Roqer directory not found."
-              exit 1
+          if (Test-Path $RoqerDir) {
+              Set-Location $RoqerDir
+
+              Start-Process `
+                -FilePath $Npm `
+                -ArgumentList "run start:desktop" `
+                -WorkingDirectory $RoqerDir
           }
-          Set-Location $RoqerDir
-          Write-Host "Starting Roqer..."
-          Start-Process `
-            -FilePath $Npm `
-            -ArgumentList "run start:desktop" `
-            -WorkingDirectory $RoqerDir
-          Start-Sleep -Seconds 10
-          # --------------------------------------------------------
+
           # Priority management
-          # --------------------------------------------------------
           while ($true) {
-              # Roblox Studio gets priority.
-              Get-Process `
-                -Name "RobloxStudioBeta" `
-                -ErrorAction SilentlyContinue |
+
+              Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue |
                 ForEach-Object {
-                    try {
-                        $_.PriorityClass = "AboveNormal"
-                    }
-                    catch {}
+                    try { $_.PriorityClass = "AboveNormal" } catch {}
                 }
-              # Roqer stays below Studio.
-              Get-Process `
-                -Name "Roqer" `
-                -ErrorAction SilentlyContinue |
+
+              Get-Process Roqer -ErrorAction SilentlyContinue |
                 ForEach-Object {
-                    try {
-                        $_.PriorityClass = "BelowNormal"
-                    }
-                    catch {}
+                    try { $_.PriorityClass = "BelowNormal" } catch {}
                 }
+
               Start-Sleep -Seconds 30
           }
           '@
+
           Set-Content `
             -Path $env:ROQER_SCRIPT `
             -Value $script `
             -Encoding UTF8
+
           Write-Host "Roqer launcher created."
+
       # ============================================================
-      # STEP 11 - Create auto-start task
+      # STEP 11 - Configure Roqer auto start
       # ============================================================
       - name: Configure Roqer auto start
         shell: powershell
@@ -540,23 +492,28 @@ jobs:
           RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
+
           $taskName = "Roqer Roblox Agent"
-          Write-Host "Configuring Roqer auto-start..."
+
           Unregister-ScheduledTask `
             -TaskName $taskName `
             -Confirm:$false `
             -ErrorAction SilentlyContinue
+
           $action = New-ScheduledTaskAction `
             -Execute "powershell.exe" `
             -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$env:ROQER_SCRIPT`""
+
           $trigger = New-ScheduledTaskTrigger `
             -AtLogOn `
             -User $env:RDP_USER
+
           $settings = New-ScheduledTaskSettingsSet `
             -AllowStartIfOnBatteries `
             -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) `
             -StartWhenAvailable
+
           Register-ScheduledTask `
             -TaskName $taskName `
             -Action $action `
@@ -565,99 +522,296 @@ jobs:
             -User $env:RDP_USER `
             -Password $env:RDP_PASSWORD `
             -Force | Out-Null
-          Write-Host ""
-          Write-Host "Roqer auto-start task created successfully."
-          Write-Host "User: $env:RDP_USER"
-          Write-Host "Trigger: At logon"
-          Write-Host "Task: $taskName"
+
+          Write-Host "Roqer auto start configured."
+
       # ============================================================
-      # STEP 12 - Persistence / sync status
+      # STEP 12 - Prepare desktop applications installer
       # ============================================================
-      - name: Disable persistence and synchronization
+      - name: Prepare AI and Windows desktop applications
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $installScript = "C:\Users\3NB\Install-Desktop-Apps.ps1"
+
+          $script = @'
+          $ErrorActionPreference = "Continue"
+
+          $log = "C:\Users\3NB\Downloads\app-install.log"
+
+          New-Item `
+            -ItemType Directory `
+            -Path "C:\Users\3NB\Downloads" `
+            -Force | Out-Null
+
+          Start-Transcript -Path $log -Append
+
+          Write-Host "===================================="
+          Write-Host "Windows Desktop App Installation"
+          Write-Host "===================================="
+
+          # Locate WinGet
+          $winget = "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"
+
+          if (-not (Test-Path $winget)) {
+              $wingetCommand = Get-Command winget.exe -ErrorAction SilentlyContinue
+
+              if ($wingetCommand) {
+                  $winget = $wingetCommand.Source
+              }
+          }
+
+          if (-not (Test-Path $winget)) {
+
+              Write-Host "WinGet is not available for this user."
+
+              Add-AppxPackage -RegisterByFamilyName `
+                -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
+                -ErrorAction SilentlyContinue
+
+              Start-Sleep -Seconds 10
+          }
+
+          if (-not (Test-Path $winget)) {
+              Write-Host "WinGet unavailable. Store applications skipped."
+          }
+          else {
+
+              Write-Host "WinGet found."
+
+              & $winget source update
+
+              # Git for Windows
+              Write-Host "Installing Git..."
+
+              & $winget install `
+                --id Git.Git `
+                -e `
+                --source winget `
+                --silent `
+                --accept-package-agreements `
+                --accept-source-agreements
+
+              # Claude Desktop
+              Write-Host "Installing Claude Desktop..."
+
+              & $winget install `
+                --id Anthropic.Claude `
+                -e `
+                --source winget `
+                --silent `
+                --accept-package-agreements `
+                --accept-source-agreements
+
+              # Official OpenAI Codex Windows app
+              Write-Host "Installing OpenAI Codex..."
+
+              & $winget install `
+                --id 9PLM9XGG6VKS `
+                --source msstore `
+                --accept-package-agreements `
+                --accept-source-agreements
+
+          }
+
+          # Claude Code CLI
+          Write-Host "Installing Claude Code..."
+
+          try {
+              Invoke-RestMethod `
+                -Uri "https://claude.ai/install.ps1" |
+                Invoke-Expression
+
+              Write-Host "Claude Code installation command completed."
+          }
+          catch {
+              Write-Host "Claude Code error: $_"
+          }
+
+          # Codex CLI
+          Write-Host "Installing Codex CLI..."
+
+          try {
+              & "C:\Program Files\nodejs\npm.cmd" install -g @openai/codex
+
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Host "Codex CLI installation failed."
+              }
+          }
+          catch {
+              Write-Host "Codex CLI error: $_"
+          }
+
+          Write-Host "Desktop app installation completed."
+
+          Stop-Transcript
+          '@
+
+          Set-Content `
+            -Path $installScript `
+            -Value $script `
+            -Encoding UTF8
+
+          Write-Host "Desktop installer created."
+
+      # ============================================================
+      # STEP 13 - Schedule desktop app installation at login
+      # ============================================================
+      - name: Schedule desktop application installation
+        shell: powershell
+        env:
+          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $taskName = "Install Windows Desktop Apps"
+
+          Unregister-ScheduledTask `
+            -TaskName $taskName `
+            -Confirm:$false `
+            -ErrorAction SilentlyContinue
+
+          $action = New-ScheduledTaskAction `
+            -Execute "powershell.exe" `
+            -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"C:\Users\3NB\Install-Desktop-Apps.ps1`""
+
+          $trigger = New-ScheduledTaskTrigger `
+            -AtLogOn `
+            -User $env:RDP_USER
+
+          $principal = New-ScheduledTaskPrincipal `
+            -UserId $env:RDP_USER `
+            -LogonType Interactive `
+            -RunLevel Highest
+
+          $settings = New-ScheduledTaskSettingsSet `
+            -StartWhenAvailable `
+            -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+
+          Register-ScheduledTask `
+            -TaskName $taskName `
+            -Action $action `
+            -Trigger $trigger `
+            -Principal $principal `
+            -Settings $settings `
+            -Force | Out-Null
+
+          Write-Host "Desktop installation scheduled."
+
+      # ============================================================
+      # STEP 14 - Persistence and synchronization status
+      # ============================================================
+      - name: Configure persistence and synchronization status
         shell: powershell
         run: |
           Write-Host "============================================"
           Write-Host "PERSISTENCE / SYNC STATUS"
           Write-Host "============================================"
+
           Write-Host "Google Drive       -> DISABLED"
           Write-Host "Automatic backup   -> DISABLED"
           Write-Host "Automatic restore  -> DISABLED"
           Write-Host "Continuous sync    -> DISABLED"
-          Write-Host "Background upload -> DISABLED"
+          Write-Host "Background upload  -> DISABLED"
           Write-Host "Rclone             -> NOT INSTALLED"
+
           Write-Host ""
           Write-Host "Windows Defender   -> ENABLED"
           Write-Host "Windows Update     -> ENABLED"
           Write-Host "RDP                -> ENABLED"
           Write-Host "Tailscale          -> ENABLED"
+
       # ============================================================
-      # STEP 13 - Final information
+      # STEP 15 - Final information
       # ============================================================
       - name: Show RDP information
         shell: powershell
         run: |
           $ErrorActionPreference = "Continue"
+
           $tailscale = "$env:ProgramFiles\Tailscale\tailscale.exe"
+
           if (-not (Test-Path $tailscale)) {
               $tailscale = "$env:ProgramFiles\Tailscale IPN\tailscale.exe"
           }
+
           Write-Host ""
-          Write-Host "============================================================"
-          Write-Host "             ROBLOX RDP V9 READY"
-          Write-Host "============================================================"
+          Write-Host "================================================"
+          Write-Host "           WINDOWS RDP V10 READY"
+          Write-Host "================================================"
+
           Write-Host ""
           Write-Host "Username:"
           Write-Host $env:RDP_USER
+
           Write-Host ""
           Write-Host "Profile:"
           Write-Host $env:RDP_PROFILE
+
           Write-Host ""
           Write-Host "Roqer:"
           Write-Host $env:ROQER_DIR
+
           Write-Host ""
           Write-Host "Tailscale IPv4:"
+
           if (Test-Path $tailscale) {
               & $tailscale ip -4
           }
+
           Write-Host ""
-          Write-Host "Roblox Studio          -> ENABLED"
-          Write-Host "Roqer                  -> ENABLED"
-          Write-Host "Roqer priority         -> BELOW NORMAL"
-          Write-Host "Roblox Studio priority -> ABOVE NORMAL"
-          Write-Host "npm cache              -> ENABLED"
-          Write-Host "Google Drive           -> DISABLED"
-          Write-Host "Backup                 -> DISABLED"
-          Write-Host "Restore                -> DISABLED"
-          Write-Host "Continuous sync        -> DISABLED"
+          Write-Host "Roblox Studio      -> ENABLED"
+          Write-Host "Roqer              -> ENABLED"
+          Write-Host "Claude Desktop     -> LOGIN INSTALL"
+          Write-Host "Claude Code        -> LOGIN INSTALL"
+          Write-Host "Codex Desktop      -> LOGIN INSTALL"
+          Write-Host "Codex CLI          -> LOGIN INSTALL"
+          Write-Host "Git                -> LOGIN INSTALL"
+          Write-Host "Node.js            -> ENABLED"
+
           Write-Host ""
+          Write-Host "App installation log:"
+          Write-Host "C:\Users\3NB\Downloads\app-install.log"
+
+          Write-Host ""
+          Write-Host "================================================"
+
       # ============================================================
-      # STEP 14 - Keep runner alive
+      # STEP 16 - Keep runner alive
       # ============================================================
       - name: Keep runner alive
         shell: powershell
         run: |
           Write-Host "RDP SESSION IS ACTIVE"
-          Write-Host "Roblox Studio + Roqer environment is running."
+          Write-Host "Windows RDP V10 is running."
+
           while ($true) {
+
               $studio = Get-Process `
                 -Name "RobloxStudioBeta" `
                 -ErrorAction SilentlyContinue
+
               $roqer = Get-Process `
                 -Name "Roqer" `
                 -ErrorAction SilentlyContinue
+
               Write-Host ""
               Write-Host "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Runner alive."
+
               if ($studio) {
                   Write-Host "Roblox Studio: RUNNING"
               }
               else {
                   Write-Host "Roblox Studio: NOT RUNNING"
               }
+
               if ($roqer) {
                   Write-Host "Roqer: RUNNING"
               }
               else {
                   Write-Host "Roqer: NOT RUNNING"
               }
+
               Start-Sleep -Seconds 400
           }
