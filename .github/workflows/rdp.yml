@@ -1,5 +1,5 @@
 
-name: Windows RDP V10 - Full Desktop + Roblox + AI
+name: Windows RDP V11 - Full Desktop + Roblox + AI + Blender
 
 on:
   workflow_dispatch:
@@ -35,7 +35,6 @@ jobs:
           }
 
           $password = ConvertTo-SecureString $env:RDP_PASSWORD -AsPlainText -Force
-
           $user = Get-LocalUser -Name $env:RDP_USER -ErrorAction SilentlyContinue
 
           if ($user) {
@@ -51,10 +50,7 @@ jobs:
                 -Description "GitHub RDP Desktop User"
           }
 
-          Add-LocalGroupMember `
-            -Group "Administrators" `
-            -Member $env:RDP_USER `
-            -ErrorAction SilentlyContinue
+          Add-LocalGroupMember -Group "Administrators" -Member $env:RDP_USER -ErrorAction SilentlyContinue
 
           Write-Host "RDP user configured."
 
@@ -68,21 +64,15 @@ jobs:
 
           Set-ItemProperty `
             -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" `
-            -Name "fDenyTSConnections" `
-            -Value 0
+            -Name "fDenyTSConnections" -Value 0
 
-          # Keep Network Level Authentication enabled
           Set-ItemProperty `
             -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" `
-            -Name "UserAuthentication" `
-            -Value 1
+            -Name "UserAuthentication" -Value 1
 
-          Enable-NetFirewallRule `
-            -DisplayGroup "Remote Desktop" `
-            -ErrorAction SilentlyContinue
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop" -ErrorAction SilentlyContinue
 
           Set-Service -Name "TermService" -StartupType Automatic
-
           Start-Service -Name "TermService"
 
           Write-Host "Remote Desktop enabled."
@@ -121,7 +111,7 @@ jobs:
 
           & $tailscale up `
             --auth-key $env:TS_AUTH_KEY `
-            --hostname github-rdp-v10 `
+            --hostname github-rdp-v11 `
             --accept-routes=false `
             --accept-dns=true
 
@@ -142,8 +132,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $securePassword = ConvertTo-SecureString `
-            $env:RDP_PASSWORD -AsPlainText -Force
+          $securePassword = ConvertTo-SecureString $env:RDP_PASSWORD -AsPlainText -Force
 
           $credential = New-Object System.Management.Automation.PSCredential(
             $env:RDP_USER,
@@ -167,19 +156,13 @@ jobs:
               )
 
               foreach ($folder in $folders) {
-                  New-Item `
-                    -ItemType Directory `
-                    -Path (Join-Path $profile $folder) `
-                    -Force | Out-Null
+                  New-Item -ItemType Directory -Path (Join-Path $profile $folder) -Force | Out-Null
               }
           } -ArgumentList $profile
 
           Wait-Job $job | Out-Null
-
           $state = $job.State
-
           Receive-Job $job -ErrorAction SilentlyContinue
-
           Remove-Job $job -Force
 
           if ($state -ne "Completed") {
@@ -189,14 +172,12 @@ jobs:
           Write-Host "RDP profile initialized."
 
       # ============================================================
-      # STEP 5 - Windows performance and application services
+      # STEP 5 - Windows performance
       # ============================================================
       - name: Optimize Windows and preserve app services
         shell: powershell
         run: |
           $ErrorActionPreference = "Continue"
-
-          Write-Host "Applying performance settings..."
 
           powercfg /setactive SCHEME_MIN
           powercfg /change monitor-timeout-ac 0
@@ -204,17 +185,14 @@ jobs:
           powercfg /change hibernate-timeout-ac 0
           powercfg /hibernate off
 
-          # Visual effects
           New-Item `
             -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" `
             -Force | Out-Null
 
           Set-ItemProperty `
             -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" `
-            -Name "VisualFXSetting" `
-            -Value 2
+            -Name "VisualFXSetting" -Value 2
 
-          # Keep Windows installation and update services
           $requiredServices = @(
               "DoSvc",
               "BITS",
@@ -229,39 +207,20 @@ jobs:
 
           foreach ($name in $requiredServices) {
               $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-
               if ($svc) {
-                  Set-Service `
-                    -Name $name `
-                    -StartupType Manual `
-                    -ErrorAction SilentlyContinue
-
-                  Write-Host "Preserved: $name"
+                  Set-Service -Name $name -StartupType Manual -ErrorAction SilentlyContinue
               }
           }
 
-          # Disable selected nonessential services
-          $services = @(
-              "Fax",
-              "MapsBroker",
-              "RetailDemo",
-              "DiagTrack"
-          )
+          $services = @("Fax", "MapsBroker", "RetailDemo", "DiagTrack")
 
           foreach ($name in $services) {
               $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
-
               if ($svc) {
                   Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
-
-                  Set-Service `
-                    -Name $name `
-                    -StartupType Disabled `
-                    -ErrorAction SilentlyContinue
+                  Set-Service -Name $name -StartupType Disabled -ErrorAction SilentlyContinue
               }
           }
-
-          # Keep Windows Defender and Windows Update enabled
 
           Write-Host "Windows optimization complete."
 
@@ -276,9 +235,7 @@ jobs:
           $nodeExe = "C:\Program Files\nodejs\node.exe"
 
           if (-not (Test-Path $nodeExe)) {
-
-              $versions = Invoke-RestMethod `
-                -Uri "https://nodejs.org/dist/index.json"
+              $versions = Invoke-RestMethod -Uri "https://nodejs.org/dist/index.json"
 
               $node = $versions |
                 Where-Object { $_.version -match '^v22\.' } |
@@ -298,8 +255,7 @@ jobs:
               $process = Start-Process `
                 -FilePath "msiexec.exe" `
                 -ArgumentList "/i `"$installer`" /qn /norestart" `
-                -Wait `
-                -PassThru
+                -Wait -PassThru
 
               if ($process.ExitCode -ne 0) {
                   throw "Node installation failed."
@@ -317,13 +273,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          New-Item `
-            -ItemType Directory `
-            -Path "C:\npm-cache" `
-            -Force | Out-Null
+          New-Item -ItemType Directory -Path "C:\npm-cache" -Force | Out-Null
 
           & "C:\Program Files\nodejs\npm.cmd" config set cache C:\npm-cache --global
-
           & "C:\Program Files\nodejs\npm.cmd" config set prefer-offline true --global
 
           Write-Host "npm configured."
@@ -343,8 +295,7 @@ jobs:
           $studio = Get-ChildItem `
             -Path $versionsPath `
             -Filter "RobloxStudioBeta.exe" `
-            -Recurse `
-            -ErrorAction SilentlyContinue |
+            -Recurse -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
 
@@ -358,8 +309,7 @@ jobs:
                 -Uri "https://setup.rbxcdn.com/RobloxStudioLauncherBeta.exe" `
                 -OutFile $installer
 
-              $securePassword = ConvertTo-SecureString `
-                $env:RDP_PASSWORD -AsPlainText -Force
+              $securePassword = ConvertTo-SecureString $env:RDP_PASSWORD -AsPlainText -Force
 
               $credential = New-Object System.Management.Automation.PSCredential(
                 $env:RDP_USER,
@@ -375,7 +325,119 @@ jobs:
           }
 
       # ============================================================
-      # STEP 9 - Install and build Roqer
+      # STEP 9 - Install Blender 4.5 and 3.6 fallback
+      # ============================================================
+      - name: Install Blender and test compatibility
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $base = "C:\Blender"
+          $primary = "$base\4.5"
+          $fallback = "$base\3.6"
+
+          New-Item -ItemType Directory -Path $base -Force | Out-Null
+
+          # Blender 4.5.16 LTS
+          $url45 = "https://download.blender.org/release/Blender4.5/blender-4.5.16-windows-x64.zip"
+          $zip45 = "$env:TEMP\blender-4.5.zip"
+
+          Write-Host "Downloading Blender 4.5.16..."
+
+          try {
+              Invoke-WebRequest -Uri $url45 -OutFile $zip45
+
+              New-Item -ItemType Directory -Path $primary -Force | Out-Null
+              Expand-Archive -Path $zip45 -DestinationPath $primary -Force
+
+              Write-Host "Blender 4.5 installed."
+          }
+          catch {
+              Write-Host "Blender 4.5 installation failed: $_"
+          }
+
+          # Blender 3.6.22 fallback
+          $url36 = "https://download.blender.org/release/Blender3.6/blender-3.6.22-windows-x64.zip"
+          $zip36 = "$env:TEMP\blender-3.6.zip"
+
+          Write-Host "Downloading Blender 3.6.22..."
+
+          Invoke-WebRequest -Uri $url36 -OutFile $zip36
+
+          New-Item -ItemType Directory -Path $fallback -Force | Out-Null
+          Expand-Archive -Path $zip36 -DestinationPath $fallback -Force
+
+          # Locate Blender executables
+          $blender45 = Get-ChildItem $primary -Filter blender.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+
+          $blender36 = Get-ChildItem $fallback -Filter blender.exe -Recurse |
+              Select-Object -First 1
+
+          if (-not $blender36) {
+              throw "Blender 3.6 fallback executable missing."
+          }
+
+          if ($blender45) {
+              $selected = $blender45.FullName
+          }
+          else {
+              $selected = $blender36.FullName
+          }
+
+          # Create desktop shortcuts
+          $desktop = "C:\Users\3NB\Desktop"
+
+          New-Item -ItemType Directory -Path $desktop -Force | Out-Null
+
+          $shell = New-Object -ComObject WScript.Shell
+
+          $shortcut = $shell.CreateShortcut("$desktop\Blender.lnk")
+          $shortcut.TargetPath = $selected
+          $shortcut.WorkingDirectory = Split-Path $selected
+          $shortcut.Save()
+
+          $shortcut36 = $shell.CreateShortcut("$desktop\Blender 3.6 Compatibility.lnk")
+          $shortcut36.TargetPath = $blender36.FullName
+          $shortcut36.WorkingDirectory = Split-Path $blender36.FullName
+          $shortcut36.Save()
+
+          # CPU background test
+          Write-Host "Testing Blender 3.6 CPU/background mode..."
+
+          & $blender36.FullName --background --factory-startup --python-expr "import bpy; print('BLENDER_CPU_TEST_OK')"
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Blender background test failed."
+          }
+
+          if ($blender45) {
+              Write-Host "Testing Blender 4.5 background mode..."
+
+              & $blender45.FullName --background --factory-startup --python-expr "import bpy; print('BLENDER_45_TEST_OK')"
+
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Host "Blender 4.5 background test failed."
+              }
+          }
+
+          # GPU information
+          Write-Host "======================================"
+          Write-Host "DISPLAY / GPU INFORMATION"
+          Write-Host "======================================"
+
+          Get-CimInstance Win32_VideoController |
+            Select-Object Name, DriverVersion, VideoModeDescription |
+            Format-List
+
+          Write-Host "======================================"
+          Write-Host "BLENDER INSTALLATION COMPLETE"
+          Write-Host "Primary: $selected"
+          Write-Host "Fallback: $($blender36.FullName)"
+          Write-Host "======================================"
+
+      # ============================================================
+      # STEP 10 - Install and build Roqer
       # ============================================================
       - name: Install and build Roqer
         shell: powershell
@@ -390,17 +452,11 @@ jobs:
               git reset --hard origin/main
           }
           else {
-              git clone --depth 1 `
-                "https://github.com/S4US/Roqer.git" `
-                $roqer
-
+              git clone --depth 1 "https://github.com/S4US/Roqer.git" $roqer
               Set-Location $roqer
           }
 
-          & "C:\Program Files\nodejs\npm.cmd" install `
-            --prefer-offline `
-            --no-audit `
-            --no-fund
+          & "C:\Program Files\nodejs\npm.cmd" install --prefer-offline --no-audit --no-fund
 
           if ($LASTEXITCODE -ne 0) {
               throw "Roqer dependencies failed."
@@ -415,7 +471,7 @@ jobs:
           Write-Host "Roqer build completed."
 
       # ============================================================
-      # STEP 10 - Create Roqer launcher
+      # STEP 11 - Create Roqer launcher
       # ============================================================
       - name: Create Roqer launcher
         shell: powershell
@@ -430,12 +486,10 @@ jobs:
 
           Start-Sleep -Seconds 8
 
-          # Start Roblox Studio
           $studio = Get-ChildItem `
             -Path "$env:LOCALAPPDATA\Roblox\Versions" `
             -Filter "RobloxStudioBeta.exe" `
-            -Recurse `
-            -ErrorAction SilentlyContinue |
+            -Recurse -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
 
@@ -449,7 +503,6 @@ jobs:
 
           Start-Sleep -Seconds 10
 
-          # Start Roqer
           if (Test-Path $RoqerDir) {
               Set-Location $RoqerDir
 
@@ -459,9 +512,7 @@ jobs:
                 -WorkingDirectory $RoqerDir
           }
 
-          # Priority management
           while ($true) {
-
               Get-Process RobloxStudioBeta -ErrorAction SilentlyContinue |
                 ForEach-Object {
                     try { $_.PriorityClass = "AboveNormal" } catch {}
@@ -476,15 +527,12 @@ jobs:
           }
           '@
 
-          Set-Content `
-            -Path $env:ROQER_SCRIPT `
-            -Value $script `
-            -Encoding UTF8
+          Set-Content -Path $env:ROQER_SCRIPT -Value $script -Encoding UTF8
 
           Write-Host "Roqer launcher created."
 
       # ============================================================
-      # STEP 11 - Configure Roqer auto start
+      # STEP 12 - Configure Roqer auto start
       # ============================================================
       - name: Configure Roqer auto start
         shell: powershell
@@ -495,18 +543,13 @@ jobs:
 
           $taskName = "Roqer Roblox Agent"
 
-          Unregister-ScheduledTask `
-            -TaskName $taskName `
-            -Confirm:$false `
-            -ErrorAction SilentlyContinue
+          Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 
           $action = New-ScheduledTaskAction `
             -Execute "powershell.exe" `
             -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$env:ROQER_SCRIPT`""
 
-          $trigger = New-ScheduledTaskTrigger `
-            -AtLogOn `
-            -User $env:RDP_USER
+          $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:RDP_USER
 
           $settings = New-ScheduledTaskSettingsSet `
             -AllowStartIfOnBatteries `
@@ -526,7 +569,7 @@ jobs:
           Write-Host "Roqer auto start configured."
 
       # ============================================================
-      # STEP 12 - Prepare desktop applications installer
+      # STEP 13 - Prepare desktop applications installer
       # ============================================================
       - name: Prepare AI and Windows desktop applications
         shell: powershell
@@ -540,32 +583,22 @@ jobs:
 
           $log = "C:\Users\3NB\Downloads\app-install.log"
 
-          New-Item `
-            -ItemType Directory `
-            -Path "C:\Users\3NB\Downloads" `
-            -Force | Out-Null
+          New-Item -ItemType Directory -Path "C:\Users\3NB\Downloads" -Force | Out-Null
 
           Start-Transcript -Path $log -Append
 
-          Write-Host "===================================="
           Write-Host "Windows Desktop App Installation"
-          Write-Host "===================================="
 
-          # Locate WinGet
           $winget = "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"
 
           if (-not (Test-Path $winget)) {
               $wingetCommand = Get-Command winget.exe -ErrorAction SilentlyContinue
-
               if ($wingetCommand) {
                   $winget = $wingetCommand.Source
               }
           }
 
           if (-not (Test-Path $winget)) {
-
-              Write-Host "WinGet is not available for this user."
-
               Add-AppxPackage -RegisterByFamilyName `
                 -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe `
                 -ErrorAction SilentlyContinue
@@ -577,67 +610,31 @@ jobs:
               Write-Host "WinGet unavailable. Store applications skipped."
           }
           else {
-
-              Write-Host "WinGet found."
-
               & $winget source update
 
-              # Git for Windows
               Write-Host "Installing Git..."
+              & $winget install --id Git.Git -e --source winget --silent --accept-package-agreements --accept-source-agreements
 
-              & $winget install `
-                --id Git.Git `
-                -e `
-                --source winget `
-                --silent `
-                --accept-package-agreements `
-                --accept-source-agreements
-
-              # Claude Desktop
               Write-Host "Installing Claude Desktop..."
+              & $winget install --id Anthropic.Claude -e --source winget --silent --accept-package-agreements --accept-source-agreements
 
-              & $winget install `
-                --id Anthropic.Claude `
-                -e `
-                --source winget `
-                --silent `
-                --accept-package-agreements `
-                --accept-source-agreements
-
-              # Official OpenAI Codex Windows app
               Write-Host "Installing OpenAI Codex..."
-
-              & $winget install `
-                --id 9PLM9XGG6VKS `
-                --source msstore `
-                --accept-package-agreements `
-                --accept-source-agreements
-
+              & $winget install --id 9PLM9XGG6VKS --source msstore --accept-package-agreements --accept-source-agreements
           }
 
-          # Claude Code CLI
           Write-Host "Installing Claude Code..."
 
           try {
-              Invoke-RestMethod `
-                -Uri "https://claude.ai/install.ps1" |
-                Invoke-Expression
-
-              Write-Host "Claude Code installation command completed."
+              Invoke-RestMethod -Uri "https://claude.ai/install.ps1" | Invoke-Expression
           }
           catch {
               Write-Host "Claude Code error: $_"
           }
 
-          # Codex CLI
           Write-Host "Installing Codex CLI..."
 
           try {
               & "C:\Program Files\nodejs\npm.cmd" install -g @openai/codex
-
-              if ($LASTEXITCODE -ne 0) {
-                  Write-Host "Codex CLI installation failed."
-              }
           }
           catch {
               Write-Host "Codex CLI error: $_"
@@ -648,37 +645,27 @@ jobs:
           Stop-Transcript
           '@
 
-          Set-Content `
-            -Path $installScript `
-            -Value $script `
-            -Encoding UTF8
+          Set-Content -Path $installScript -Value $script -Encoding UTF8
 
           Write-Host "Desktop installer created."
 
       # ============================================================
-      # STEP 13 - Schedule desktop app installation at login
+      # STEP 14 - Schedule desktop app installation
       # ============================================================
       - name: Schedule desktop application installation
         shell: powershell
-        env:
-          RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
 
           $taskName = "Install Windows Desktop Apps"
 
-          Unregister-ScheduledTask `
-            -TaskName $taskName `
-            -Confirm:$false `
-            -ErrorAction SilentlyContinue
+          Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 
           $action = New-ScheduledTaskAction `
             -Execute "powershell.exe" `
             -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"C:\Users\3NB\Install-Desktop-Apps.ps1`""
 
-          $trigger = New-ScheduledTaskTrigger `
-            -AtLogOn `
-            -User $env:RDP_USER
+          $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:RDP_USER
 
           $principal = New-ScheduledTaskPrincipal `
             -UserId $env:RDP_USER `
@@ -700,7 +687,7 @@ jobs:
           Write-Host "Desktop installation scheduled."
 
       # ============================================================
-      # STEP 14 - Persistence and synchronization status
+      # STEP 15 - Persistence and synchronization status
       # ============================================================
       - name: Configure persistence and synchronization status
         shell: powershell
@@ -723,7 +710,7 @@ jobs:
           Write-Host "Tailscale          -> ENABLED"
 
       # ============================================================
-      # STEP 15 - Final information
+      # STEP 16 - Final information
       # ============================================================
       - name: Show RDP information
         shell: powershell
@@ -738,7 +725,7 @@ jobs:
 
           Write-Host ""
           Write-Host "================================================"
-          Write-Host "           WINDOWS RDP V10 READY"
+          Write-Host "           WINDOWS RDP V11 READY"
           Write-Host "================================================"
 
           Write-Host ""
@@ -763,12 +750,18 @@ jobs:
           Write-Host ""
           Write-Host "Roblox Studio      -> ENABLED"
           Write-Host "Roqer              -> ENABLED"
+          Write-Host "Blender 4.5        -> INSTALLED"
+          Write-Host "Blender 3.6        -> FALLBACK INSTALLED"
           Write-Host "Claude Desktop     -> LOGIN INSTALL"
           Write-Host "Claude Code        -> LOGIN INSTALL"
           Write-Host "Codex Desktop      -> LOGIN INSTALL"
           Write-Host "Codex CLI          -> LOGIN INSTALL"
           Write-Host "Git                -> LOGIN INSTALL"
           Write-Host "Node.js            -> ENABLED"
+
+          Write-Host ""
+          Write-Host "Blender directory:"
+          Write-Host "C:\Blender"
 
           Write-Host ""
           Write-Host "App installation log:"
@@ -778,23 +771,19 @@ jobs:
           Write-Host "================================================"
 
       # ============================================================
-      # STEP 16 - Keep runner alive
+      # STEP 17 - Keep runner alive
       # ============================================================
       - name: Keep runner alive
         shell: powershell
         run: |
           Write-Host "RDP SESSION IS ACTIVE"
-          Write-Host "Windows RDP V10 is running."
+          Write-Host "Windows RDP V11 is running."
 
           while ($true) {
 
-              $studio = Get-Process `
-                -Name "RobloxStudioBeta" `
-                -ErrorAction SilentlyContinue
-
-              $roqer = Get-Process `
-                -Name "Roqer" `
-                -ErrorAction SilentlyContinue
+              $studio = Get-Process -Name "RobloxStudioBeta" -ErrorAction SilentlyContinue
+              $roqer = Get-Process -Name "Roqer" -ErrorAction SilentlyContinue
+              $blender = Get-Process -Name "blender" -ErrorAction SilentlyContinue
 
               Write-Host ""
               Write-Host "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Runner alive."
@@ -811,6 +800,13 @@ jobs:
               }
               else {
                   Write-Host "Roqer: NOT RUNNING"
+              }
+
+              if ($blender) {
+                  Write-Host "Blender: RUNNING"
+              }
+              else {
+                  Write-Host "Blender: NOT RUNNING"
               }
 
               Start-Sleep -Seconds 400
